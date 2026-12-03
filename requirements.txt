@@ -1,3 +1,2 @@
-# Required for the current C++/Python demonstration; verified in this environment.
+# C++/Python bindings. The desktop application uses Tkinter and sqlite3.
 pybind11==3.1.0
-# PyQt6 and pytest/GoogleTest will be added with GUI and the full MVP test suite.

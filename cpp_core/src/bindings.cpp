@@ -19,7 +19,8 @@ PYBIND11_MODULE(pawnshop_core, m) {
         .def_property("ageYears", &PledgeParams::ageYears, &PledgeParams::set_ageYears).def_property("annualWear", &PledgeParams::annualWear, &PledgeParams::set_annualWear)
         .def_property("manufactureYear", &PledgeParams::manufactureYear, &PledgeParams::set_manufactureYear).def_property("mileage", &PledgeParams::mileage, &PledgeParams::set_mileage);
     py::class_<Pledge, std::shared_ptr<Pledge>>(m, "Pledge")
-        .def_property_readonly("id", &Pledge::id).def_property_readonly("client", &Pledge::client)
+        .def_property_readonly("id", &Pledge::id).def_property_readonly("client", &Pledge::client, py::return_value_policy::copy)
+        .def_property_readonly("params", &Pledge::params, py::return_value_policy::copy)
         .def_property_readonly("category", &Pledge::category).def_property_readonly("state", &Pledge::state)
         .def("appraise", &Pledge::appraise).def("maxLoan", &Pledge::maxLoan);
     py::class_<JewelryPledge, Pledge, std::shared_ptr<JewelryPledge>>(m, "JewelryPledge");
@@ -31,12 +32,21 @@ PYBIND11_MODULE(pawnshop_core, m) {
         .def_property_readonly("id", &Contract::id).def_property_readonly("pledge", &Contract::pledge)
         .def_property_readonly("principal", &Contract::principal).def_property_readonly("issuedOn", &Contract::issuedOn)
         .def_property_readonly("periodStart", &Contract::periodStart).def_property_readonly("dueDate", &Contract::dueDate)
+        .def_property_readonly("lastOperation", &Contract::lastOperation)
+        .def_property_readonly("termDays", &Contract::termDays).def_property_readonly("dailyRate", &Contract::dailyRate)
+        .def_property_readonly("graceDays", &Contract::graceDays).def_property_readonly("penaltyRate", &Contract::penaltyRate)
         .def_property_readonly("payments", &Contract::payments);
     py::class_<LombardCore>(m, "LombardCore").def(py::init<>())
+        .def_property_readonly("defaultTermDays", &LombardCore::defaultTermDays)
+        .def_property_readonly("defaultDailyRate", &LombardCore::defaultDailyRate)
         .def("createPledge", &LombardCore::createPledge)
-        .def("openContract", &LombardCore::openContract)
+        .def("openContract", &LombardCore::openContract, py::arg("id"), py::arg("pledge"),
+             py::arg("principal"), py::arg("date"), py::arg("termDays") = 0, py::arg("dailyRate") = -1)
+        .def("issueContract", &LombardCore::issueContract)
         .def("accruedInterest", &LombardCore::accruedInterest).def("penalty", &LombardCore::penalty)
         .def("redemptionAmount", &LombardCore::redemptionAmount)
         .def("extendContract", &LombardCore::extendContract).def("redeem", &LombardCore::redeem)
-        .def("checkOverdue", &LombardCore::checkOverdue).def("handle", &LombardCore::handle);
+        .def("checkOverdue", &LombardCore::checkOverdue)
+        .def("putOnSale", &LombardCore::putOnSale).def("sell", &LombardCore::sell)
+        .def("handle", &LombardCore::handle);
 }

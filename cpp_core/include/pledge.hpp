@@ -67,7 +67,10 @@ public:
         assigned_ = true;
     }
     double appraise() const { return strategy_->appraise(*this); }
-    double maxLoan() const { return std::min(appraise() * strategy_->loanLimitRatio(), strategy_->loanCap()); }
+    double maxLoan() const {
+        const double limit = std::min(appraise() * strategy_->loanLimitRatio(), strategy_->loanCap());
+        return std::floor(limit * 100 + 1e-8) / 100;
+    }
     void handle(Event event) { state_ = state_->handle(*this, event); }
 };
 class JewelryPledge : public Pledge {
