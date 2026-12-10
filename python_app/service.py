@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
@@ -111,6 +112,15 @@ class IncomeReport:
         return cents / 100
 
 
+@dataclass(frozen=True)
+class ReportSummary:
+    start: date
+    end: date
+    portfolio: dict
+    overdue: list
+    income: float
+
+
 class PawnshopService:
     def __init__(self, core, repository, *, role=None):
         if role not in {None, "cashier", "manager"}:
@@ -199,6 +209,10 @@ class PawnshopService:
         self._require("manager")
         return PortfolioReport(self.repository).build()
 
+    def contractForExport(self, contract_id):
+        self._require("cashier")
+        return self.repository.get(contract_id)
+
     def searchContracts(self, *, contract_id=None, client_name=None, category=None, state=None):
         name = client_name.strip().casefold() if client_name is not None else None
         return [contract for contract in self.repository.all()
@@ -214,3 +228,9 @@ class PawnshopService:
     def incomeForPeriod(self, start, end):
         self._require("manager")
         return IncomeReport(self.repository).build(start, end)
+
+    def reportSummary(self, start, end):
+        self._require("manager")
+        with self.repository.transaction(write=False):
+            income = self.incomeForPeriod(start, end)
+            return ReportSummary(start, end, self.portfolio(), self.overdueContracts(end), income)

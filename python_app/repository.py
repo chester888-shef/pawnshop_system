@@ -50,7 +50,7 @@ class Repository(ABC):
     def next_id(self):
         return max((contract.id for contract in self.all()), default=0) + 1
 
-    def transaction(self):
+    def transaction(self, *, write=True):
         return nullcontext()
 
 

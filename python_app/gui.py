@@ -1,11 +1,14 @@
 """Desktop views for the cashier and the manager."""
 import sqlite3
 import tkinter as tk
+import webbrowser
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from decimal import Decimal
 from struct import calcsize
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
+from .pricing import MarketPrices
 from .service import PawnshopService
 
 C_INT_LIMIT = 1 << (8 * calcsize("i") - 1)
@@ -104,8 +107,11 @@ def table(parent, headings, height=13):
 
 
 class PawnshopWindow:
-    def __init__(self, root, core, repository, binding):
+    def __init__(self, root, core, repository, binding, *, market_prices=None):
         self.root, self.core, self.repository, self.binding = root, core, repository, binding
+        self.market_prices = MarketPrices() if market_prices is None else market_prices
+        self._price_pool = ThreadPoolExecutor(max_workers=2)
+        root.bind("<Destroy>", self._close_prices, add="+")
         root.title("Ломбард")
         root.geometry("1100x714")
         root.minsize(960, 660)
@@ -140,6 +146,10 @@ class PawnshopWindow:
         frame = ttk.Frame(self.tabs, padding=16)
         self.tabs.add(frame, text=title)
         return frame
+
+    def _close_prices(self, event):
+        if event.widget is self.root:
+            self._price_pool.shutdown(wait=False, cancel_futures=True)
 
     def _guard(self, action):
         try:
@@ -221,6 +231,8 @@ class PawnshopWindow:
         self.parameters.grid(row=3, columnspan=2, sticky="ew")
         self.parameters.columnconfigure(0, minsize=236)
         self.parameters.columnconfigure(1, weight=1)
+        self.price_options = ttk.Frame(left)
+        self.price_options.grid(row=4, columnspan=2, sticky="ew")
         self.assessment = tk.StringVar(box)
         category_select.bind("<<ComboboxSelected>>", lambda _event: self._parameter_fields())
         self._parameter_fields()
@@ -229,14 +241,11 @@ class PawnshopWindow:
         self.opened = field(right, "Дата видачі", 2, date.today().isoformat())
         self.term = field(right, "Строк, днів", 3, str(self.core.defaultTermDays))
         self.rate = field(right, "Денна ставка, %", 4, f"{self.core.defaultDailyRate * 100:g}")
-        ttk.Button(left, text="Оцінити заставу", command=lambda: self._guard(self._assess)).grid(
-            row=4, column=0, columnspan=2, sticky="w", pady=(15, 5)
-        )
-        ttk.Label(left, textvariable=self.assessment, wraplength=410).grid(
-            row=5, columnspan=2, sticky="w", pady=7
-        )
         ttk.Button(right, text="Оформити договір", command=lambda: self._guard(self._open)).grid(
             row=5, columnspan=2, sticky="w", pady=14
+        )
+        ttk.Label(right, textvariable=self.assessment, wraplength=375).grid(
+            row=6, columnspan=2, sticky="w", pady=7
         )
 
     def _parameter_fields(self):
@@ -254,6 +263,139 @@ class PawnshopWindow:
             else:
                 value = field(self.parameters, label, row)
             self.param_values[name] = value
+        self._price_fields(CATEGORIES[self.category.get()][0])
+
+    def _price_fields(self, category):
+        for child in self.price_options.winfo_children():
+            child.destroy()
+        box = ttk.Frame(self.price_options)
+        box.pack(fill="x", expand=True)
+        box.columnconfigure(0, minsize=236)
+        box.columnconfigure(1, weight=1)
+        self.price_panel = box
+        source = self.price_source = tk.StringVar(box)
+        self.price_controls = []
+        field_name = "pricePerGram" if category == "jewelry" else "marketPrice"
+        price = self.param_values[field_name]
+        price.trace_add("write", lambda *_: source.set(""))
+
+        def clear_previous_quote(*_):
+            if source.get():
+                price.set("")
+                self.assessment.set("")
+
+        row = 0
+        if category == "tech":
+            self.tech_model = field(box, "Марка і модель техніки", row)
+            self.tech_model.trace_add("write", clear_previous_quote)
+            row += 1
+        elif category == "vehicle":
+            self.ria_brands, self.ria_models = {}, {}
+            self.ria_brand = ttk.Combobox(box, state="readonly", width=18)
+            self.ria_model = ttk.Combobox(box, state="readonly", width=18)
+            for label, control in (("Марка авто", self.ria_brand), ("Модель авто", self.ria_model)):
+                ttk.Label(box, text=label).grid(row=row, column=0, sticky="w", pady=5)
+                control.grid(row=row, column=1, sticky="ew", pady=5)
+                row += 1
+            self.ria_brand.bind("<<ComboboxSelected>>", clear_previous_quote)
+            self.ria_brand.bind("<<ComboboxSelected>>", lambda _event: self._guard(self._load_car_models), add="+")
+            self.ria_model.bind("<<ComboboxSelected>>", clear_previous_quote)
+            self.param_values["manufactureYear"].trace_add("write", clear_previous_quote)
+            load = ttk.Button(box, text="Завантажити марки", command=lambda: self._guard(self._load_car_brands))
+            load.grid(row=row, column=1, sticky="w", pady=5)
+            ttk.Button(box, text="AUTO.RIA ↗", command=lambda: webbrowser.open("https://auto.ria.com/")).grid(
+                row=row, column=0, sticky="w", pady=5
+            )
+            self.price_controls.extend((self.ria_brand, self.ria_model, load))
+            row += 1
+        actions = ttk.Frame(box)
+        actions.grid(row=row, column=0, columnspan=2, sticky="w", pady=5)
+        button = ttk.Button(actions, text="Отримати ціну", command=lambda: self._guard(lambda: self._lookup_price(category)))
+        button.pack(side="left", padx=(0, 8))
+        ttk.Button(actions, text="Оцінити заставу", command=lambda: self._guard(self._assess)).pack(side="left")
+        self.price_controls.append(button)
+        ttk.Label(box, textvariable=source, wraplength=405).grid(row=row + 1, columnspan=2, sticky="w")
+
+    def _price_request(self, request, on_result):
+        panel = self.price_panel
+        controls = [(widget, str(widget.cget("state"))) for widget in self.price_controls]
+        for widget, _ in controls:
+            widget.configure(state="disabled")
+        self.status.set("Отримую дані…")
+        future = self._price_pool.submit(request)
+
+        def poll():
+            if panel is not self.price_panel or not panel.winfo_exists():
+                future.cancel()
+                return
+            if not future.done():
+                self.root.after(60, poll)
+                return
+            for widget, state in controls:
+                widget.configure(state=state)
+            self._guard(lambda: on_result(future.result()))
+
+        self.root.after(60, poll)
+
+    def _load_car_brands(self):
+        def display(brands):
+            self.ria_brands = brands
+            self.ria_models = {}
+            self.ria_brand.set("")
+            self.ria_brand.configure(values=tuple(brands))
+            self.ria_model.set("")
+            self.ria_model.configure(values=())
+            self.status.set("Обери марку авто.")
+
+        self._price_request(self.market_prices.car_brands, display)
+
+    def _load_car_models(self):
+        code = self.ria_brands.get(self.ria_brand.get())
+        if code is None:
+            return
+        self.ria_models = {}
+        self.ria_model.set("")
+        self.ria_model.configure(values=())
+
+        def display(models):
+            self.ria_models = models
+            self.ria_model.configure(values=tuple(models))
+            self.status.set("Обери модель і вкажи рік випуску.")
+
+        self._price_request(lambda: self.market_prices.car_models(code), display)
+
+    def _lookup_price(self, category):
+        price_field = self.param_values["pricePerGram" if category == "jewelry" else "marketPrice"]
+        inputs = [(price_field, price_field.get())]
+        if category == "vehicle":
+            brand = self.ria_brands.get(self.ria_brand.get())
+            model = self.ria_models.get(self.ria_model.get())
+            if brand is None or model is None:
+                raise ValueError("Завантаж марки та обери марку й модель авто.")
+            year_field = self.param_values["manufactureYear"]
+            year = number(year_field.get(), int, "Рік випуску")
+            inputs.append((year_field, year_field.get()))
+            request = lambda: self.market_prices.car(brand, model, year)
+        elif category == "tech":
+            model = self.tech_model.get()
+            inputs.append((self.tech_model, model))
+            request = lambda: self.market_prices.electronics(model)
+        else:
+            request = self.market_prices.gold
+
+        def display(quote):
+            if any(field.get() != value for field, value in inputs):
+                self.status.set("Поля змінилися. Натисни «Отримати ціну» ще раз.")
+                return
+            price_field.set(f"{quote.amount_uah:.2f}")
+            self.assessment.set("")
+            self.price_source.set(f"{quote.source} · {quote.details}")
+            message = f"Підставлено ціну {money(quote.amount_uah)} грн."
+            if category == "vehicle":
+                message += " Ціна вже враховує рік випуску. Для оцінки за цією ціною введи річний знос 0."
+            self.status.set(message)
+
+        self._price_request(request, display)
 
     def _pledge_input(self):
         choice = self.client_choice.get()
@@ -317,6 +459,10 @@ class PawnshopWindow:
         ttk.Button(filters, text="Знайти", command=lambda: self._guard(self._refresh_contracts)).pack(
             side="left", anchor="s"
         )
+        if cashier:
+            ttk.Button(filters, text="Договір у PDF", command=lambda: self._guard(self._export_contract)).pack(
+                side="left", anchor="s", padx=(8, 0)
+            )
         holder = ttk.Frame(box)
         holder.pack(fill="both", expand=True)
         self.contract_table = table(holder, (
@@ -360,11 +506,14 @@ class PawnshopWindow:
             self.contract_table.selection_set(current)
         self.status.set(f"Знайдено договорів: {len(results)}.")
 
-    def _operation(self, name):
+    def _selected_contract_id(self):
         selection = self.contract_table.selection()
         if not selection:
             raise ValueError("Вибери договір у таблиці.")
-        contract_id = int(selection[0])
+        return int(selection[0])
+
+    def _operation(self, name):
+        contract_id = self._selected_contract_id()
         day = read_date(self.operation_day.get())
         if name == "quote":
             quote = self.service.quote(contract_id, day)
@@ -388,6 +537,42 @@ class PawnshopWindow:
         else:
             self.contract_detail.set(f"Договір № {contract_id} · стан оновлено.")
 
+    def _pdf_exporter(self):
+        try:
+            from . import pdf_export
+        except ModuleNotFoundError as error:
+            if error.name != "reportlab":
+                raise
+            raise ValueError("Для PDF встанови залежності з requirements.txt.") from None
+        return pdf_export
+
+    def _choose_pdf_path(self, filename):
+        return filedialog.asksaveasfilename(
+            parent=self.root, title="Зберегти PDF", defaultextension=".pdf",
+            filetypes=[("Документ PDF", "*.pdf")], initialfile=filename,
+        )
+
+    def _export_contract(self):
+        contract = self.service.contractForExport(self._selected_contract_id())
+        pledge = contract.pledge
+        category = CATEGORY_NAMES[pledge.category]
+        params = pledge.params
+        details = []
+        for label, name, converter in CATEGORIES[category][1]:
+            value = getattr(params, name)
+            if isinstance(converter, dict):
+                display = next((key for key, item in converter.items() if item == value), str(value))
+            else:
+                if name == "manufactureYear" and value == 0:
+                    continue
+                display = f"{value:g}".replace(".", ",")
+            details.append((label, display))
+        exporter = self._pdf_exporter()
+        path = self._choose_pdf_path(f"Договір-{contract.id}.pdf")
+        if path:
+            exporter.write_contract(path, contract, category, STATES[pledge.state], details)
+            self.status.set(f"Договір № {contract.id} збережено у PDF.")
+
     def _reports_tab(self):
         box = self._tab("Звіти")
         self.show_reports = box
@@ -403,6 +588,9 @@ class PawnshopWindow:
             ttk.Entry(item, textvariable=value, width=15).pack(anchor="w")
         ttk.Button(bar, text="Сформувати звіти", command=lambda: self._guard(self._refresh_reports)).pack(
             side="left", anchor="s"
+        )
+        ttk.Button(bar, text="Звіти у PDF", command=lambda: self._guard(self._export_reports)).pack(
+            side="left", anchor="s", padx=(8, 0)
         )
         ttk.Label(box, text="Портфель застав", style="Section.TLabel").pack(anchor="w", pady=(5, 4))
         portfolio = ttk.Frame(box)
@@ -420,14 +608,22 @@ class PawnshopWindow:
 
     def _refresh_reports(self):
         start, end = read_date(self.report_start.get()), read_date(self.report_end.get())
-        income = self.service.incomeForPeriod(start, end)
-        portfolio, overdue = self.service.portfolio(), self.service.overdueContracts(end)
+        summary = self.service.reportSummary(start, end)
         self.portfolio_table.delete(*self.portfolio_table.get_children())
         self.overdue_table.delete(*self.overdue_table.get_children())
-        for code, totals in portfolio.items():
+        for code, totals in summary.portfolio.items():
             self.portfolio_table.insert("", "end", values=(
                 CATEGORY_NAMES[code], totals["count"], money(totals["principal"]), money(totals["appraisal"]),
             ))
-        for row in overdue:
+        for row in summary.overdue:
             self.overdue_table.insert("", "end", values=(row["contract_id"], row["days"], money(row["penalty"])))
-        self.income_label.set(f"Сплачені відсотки та пеня за період: {money(income)} грн")
+        self.income_label.set(f"Сплачені відсотки та пеня за період: {money(summary.income)} грн")
+        return summary
+
+    def _export_reports(self):
+        exporter = self._pdf_exporter()
+        summary = self._refresh_reports()
+        path = self._choose_pdf_path(f"Звіти-{summary.end:%Y-%m-%d}.pdf")
+        if path:
+            exporter.write_reports(path, summary, CATEGORY_NAMES)
+            self.status.set("Звіти збережено у PDF.")

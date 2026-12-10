@@ -1,2 +1,3 @@
 # C++/Python bindings. The desktop application uses Tkinter and sqlite3.
 pybind11==3.1.0
+reportlab==4.4.9
