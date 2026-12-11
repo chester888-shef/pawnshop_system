@@ -6,7 +6,7 @@ from contextlib import contextmanager, nullcontext
 
 PARAM_FIELDS = (
     "weightG", "fineness", "pricePerGram", "marketPrice", "condition",
-    "wear", "ageYears", "annualWear", "manufactureYear", "mileage",
+    "wear", "annualWear", "manufactureYear", "valuationYear", "mileage",
 )
 
 

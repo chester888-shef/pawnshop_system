@@ -26,7 +26,6 @@ CATEGORIES = {
     )),
     "Транспорт": ("vehicle", (
         ("Ринкова ціна, грн", "marketPrice", float),
-        ("Вік, років", "ageYears", int),
         ("Річна частка зносу [0…1]", "annualWear", float),
         ("Рік випуску", "manufactureYear", int),
         ("Пробіг, км", "mileage", float),
@@ -57,6 +56,8 @@ ERRORS = {
     "Principal must be entered in hryvnias and kopecks": "Укажи суму позики з точністю до копійки.",
     "Rate supports up to four decimal places in percent": "Для денної ставки можна вказати до чотирьох десяткових знаків.",
     "Invalid contract parameters": "Некоректні вихідні дані договору. Перевір дату та строк.",
+    "Manufacture year must not be later than the valuation year": "Укажи рік випуску, не пізніший за рік дати видачі.",
+    "Invalid vehicle parameters": "Пробіг транспорту має бути невід’ємним числом.",
     "Action is unavailable for this role": "Ця дія недоступна для обраної ролі.",
     "Date is before the contract was issued": "На вказану дату договір ще не оформлено.",
     "Payment changed. Review and confirm the amount again": "Розрахунок змінився. Перевір і підтвердь суму знову.",
@@ -407,7 +408,7 @@ class PawnshopWindow:
             raw = self.param_values[name].get()
             if isinstance(converter, dict):
                 data = converter[raw]
-            elif not raw and name in ("manufactureYear", "mileage"):
+            elif not raw and name == "mileage":
                 data = 0
             else:
                 data = number(raw, converter, label)
@@ -415,7 +416,7 @@ class PawnshopWindow:
         return category, self.client_records[choice], params
 
     def _assess(self):
-        value, limit = self.service.assess(*self._pledge_input())
+        value, limit = self.service.assess(*self._pledge_input(), read_date(self.opened.get()))
         self.assessment.set(f"Оцінка  {money(value)} грн   ·   Ліміт  {money(limit)} грн")
 
     def _open(self):

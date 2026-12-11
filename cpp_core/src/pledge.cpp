@@ -16,7 +16,6 @@ double TechValuation::appraise(const Pledge& pledge) const {
     fraction(p.wear(), "Invalid wear");
     if (p.condition() != 0.70 && p.condition() != 0.55 && p.condition() != 0.40 && p.condition() != 0.20)
         throw std::invalid_argument("Condition must be 0.70, 0.55, 0.40 or 0.20");
-    if (p.ageYears() < 0) throw std::invalid_argument("Negative age");
     const double value = p.marketPrice() * p.condition() * (1 - p.wear());
     if (!std::isfinite(value)) throw std::invalid_argument("Invalid appraisal result");
     return value;
@@ -25,9 +24,13 @@ double VehicleValuation::appraise(const Pledge& pledge) const {
     const auto& p = pledge.params();
     positive(p.marketPrice(), "Invalid market price");
     fraction(p.annualWear(), "Invalid annual wear");
-    if (p.ageYears() < 0 || !std::isfinite(p.mileage()) || p.mileage() < 0 || p.manufactureYear() < 0)
+    if (!std::isfinite(p.mileage()) || p.mileage() < 0)
         throw std::invalid_argument("Invalid vehicle parameters");
-    return p.marketPrice() * std::max(0.0, 1 - p.annualWear() * p.ageYears());
+    if (p.manufactureYear() < 1 || p.valuationYear() < p.manufactureYear())
+        throw std::invalid_argument("Manufacture year must not be later than the valuation year");
+    // Age in years is derived from the manufacture year and the year of valuation.
+    const int age = p.valuationYear() - p.manufactureYear();
+    return p.marketPrice() * std::max(0.0, 1 - p.annualWear() * age);
 }
 namespace {
 std::unique_ptr<IState> activeTransition(Event event) {

@@ -45,12 +45,12 @@ class DomainTests(unittest.TestCase):
         self.assertEqual(self.core.createPledge("tech", 3, self.client,
             self.params(marketPrice=1000000, condition=0.70)).maxLoan(), 30000)
         vehicle = self.core.createPledge("vehicle", 4, self.client,
-            self.params(marketPrice=1000000, annualWear=0.1, ageYears=2))
+            self.params(marketPrice=1000000, annualWear=0.1, manufactureYear=2024, valuationYear=2026))
         self.assertIsInstance(vehicle, core.VehiclePledge)
         self.assertEqual(vehicle.appraise(), 800000)
         self.assertEqual(vehicle.maxLoan(), 300000)
         self.assertEqual(self.core.createPledge("vehicle", 5, self.client,
-            self.params(marketPrice=1000000, annualWear=0.1, ageYears=20)).appraise(), 0)
+            self.params(marketPrice=1000000, annualWear=0.1, manufactureYear=2006, valuationYear=2026)).appraise(), 0)
 
     def test_invalid_inputs_and_loan_limit(self):
         for value in (-1, 0, math.nan, math.inf):
@@ -93,31 +93,13 @@ class DomainTests(unittest.TestCase):
             self.service.redeem(contract.id, self.start + timedelta(days=29))
         self.assertEqual(len(contract.payments), 3)
 
-    def test_all_state_event_pairs(self):
-        paths = {
-            "Accepted": [], "Extended": [core.Event.extend], "Redeemed": [core.Event.redeem],
-            "Expired": [core.Event.expire], "ForSale": [core.Event.expire, core.Event.putOnSale],
-            "Sold": [core.Event.expire, core.Event.putOnSale, core.Event.sell],
-        }
-        allowed = {
-            "Accepted": {"extend": "Extended", "redeem": "Redeemed", "expire": "Expired"},
-            "Extended": {"extend": "Extended", "redeem": "Redeemed", "expire": "Expired"},
-            "Expired": {"redeem": "Redeemed", "putOnSale": "ForSale"},
-            "ForSale": {"sell": "Sold"}, "Redeemed": {}, "Sold": {},
-        }
-        for state, path in paths.items():
-            for event_name in ("extend", "redeem", "expire", "putOnSale", "sell"):
-                with self.subTest(state=state, event=event_name):
-                    pledge = self.jewelry()
-                    for event in path:
-                        self.core.handle(pledge, event)
-                    if event_name in allowed[state]:
-                        self.core.handle(pledge, getattr(core.Event, event_name))
-                        self.assertEqual(pledge.state, allowed[state][event_name])
-                    else:
-                        with self.assertRaises(core.InvalidTransitionError):
-                            self.core.handle(pledge, getattr(core.Event, event_name))
-                        self.assertEqual(pledge.state, state)
+    def test_vehicle_age_comes_from_manufacture_year(self):
+        for years in ({"manufactureYear": 0, "valuationYear": 2026},
+                      {"manufactureYear": 2027, "valuationYear": 2026}):
+            with self.subTest(years=years), self.assertRaisesRegex(ValueError, "Manufacture year"):
+                self.core.createPledge("vehicle", 1, self.client,
+                    self.params(marketPrice=400000, annualWear=0.1, **years))
+        self.assertFalse(hasattr(self.core, "handle"))
 
     def test_overdue_reports_and_redemption(self):
         contract = self.contract()

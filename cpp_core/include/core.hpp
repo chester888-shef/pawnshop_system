@@ -212,5 +212,4 @@ public:
         validateOperationDate(contract, date);
         contract.transition(Event::sell, date);
     }
-    void handle(Pledge& pledge, Event event) const { pledge.handle(event); }
 };

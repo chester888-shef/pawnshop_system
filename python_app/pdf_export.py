@@ -79,7 +79,7 @@ def uah(value):
 
 
 def rate_text(value):
-    return f"{Decimal(str(value)) * 100:g}".replace(".", ",") + " %"
+    return f"{(Decimal(str(value)) * 100).normalize():f}".replace(".", ",") + " %"
 
 
 def section(title, *, keep_with_next=True):

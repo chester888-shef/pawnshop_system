@@ -137,11 +137,11 @@ class PersistentWorkflowTests(unittest.TestCase):
 class NumericFieldTests(unittest.TestCase):
     def test_integer_fields_reject_values_outside_native_range(self):
         limit = 1 << (8 * calcsize("i") - 1)
-        for label in ("Строк", "Вік, років", "Рік випуску"):
+        for label in ("Строк", "Рік випуску"):
             for value in (limit, -limit - 1):
                 with self.subTest(label=label, value=value), self.assertRaisesRegex(ValueError, label):
                     number(str(value), int, label)
-        self.assertEqual(number(str(limit - 1), int, "Вік, років"), limit - 1)
+        self.assertEqual(number(str(limit - 1), int, "Рік випуску"), limit - 1)
         self.assertEqual(number("30", int, "Строк"), 30)
 
 

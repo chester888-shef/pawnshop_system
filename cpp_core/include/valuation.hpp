@@ -18,9 +18,9 @@ class PledgeParams {
     double marketPrice_ = 0;
     double condition_ = 0;
     double wear_ = 0;
-    int ageYears_ = 0;
     double annualWear_ = 0;
     int manufactureYear_ = 0;
+    int valuationYear_ = 0;
     double mileage_ = 0;
 public:
     double weightG() const { return weightG_; }
@@ -35,12 +35,12 @@ public:
     void set_condition(double value) { condition_ = value; }
     double wear() const { return wear_; }
     void set_wear(double value) { wear_ = value; }
-    int ageYears() const { return ageYears_; }
-    void set_ageYears(int value) { ageYears_ = value; }
     double annualWear() const { return annualWear_; }
     void set_annualWear(double value) { annualWear_ = value; }
     int manufactureYear() const { return manufactureYear_; }
     void set_manufactureYear(int value) { manufactureYear_ = value; }
+    int valuationYear() const { return valuationYear_; }
+    void set_valuationYear(int value) { valuationYear_ = value; }
     double mileage() const { return mileage_; }
     void set_mileage(double value) { mileage_ = value; }
 };

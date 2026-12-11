@@ -18,6 +18,9 @@ target_link_libraries(pawnshop_cli PRIVATE lombard_core)
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(core_tests tests/core_tests.cpp)
+    target_link_libraries(core_tests PRIVATE lombard_core)
+    add_test(NAME core_unit COMMAND core_tests)
     add_test(NAME domain_integration
         COMMAND ${Python_EXECUTABLE} -m unittest discover -s ${CMAKE_CURRENT_SOURCE_DIR}/../tests -v)
     set_tests_properties(domain_integration PROPERTIES

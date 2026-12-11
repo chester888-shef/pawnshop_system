@@ -18,7 +18,7 @@ def ordinal(value):
 class ContractProcess(ABC):
     def run(self, category, client, params, principal, opened_on, term_days, daily_rate):
         self.validate(client, opened_on, term_days, daily_rate)
-        pledge = self.appraise(category, client, params)
+        pledge = self.appraise(category, client, params, opened_on)
         contract = self.issue(pledge, principal, opened_on, term_days, daily_rate)
         self.save(contract)
         return contract
@@ -28,7 +28,7 @@ class ContractProcess(ABC):
         pass
 
     @abstractmethod
-    def appraise(self, category, client, params):
+    def appraise(self, category, client, params, valued_on):
         pass
 
     @abstractmethod
@@ -53,7 +53,8 @@ class StandardContractProcess(ContractProcess):
         if not 0 <= daily_rate <= 1:
             raise ValueError("Daily rate must be between 0 and 100 percent")
 
-    def appraise(self, category, client, params):
+    def appraise(self, category, client, params, valued_on):
+        params.valuationYear = valued_on.year
         return self.core.createPledge(category, self.repository.next_id(), client, params)
 
     def issue(self, pledge, principal, opened_on, term_days, daily_rate):
@@ -144,8 +145,10 @@ class PawnshopService:
             raise ValueError("Name, document and contact are required")
         return self.repository.add_client(*fields)
 
-    def assess(self, category, client, params):
+    def assess(self, category, client, params, valued_on):
         self._require("cashier")
+        ordinal(valued_on)
+        params.valuationYear = valued_on.year
         pledge = self.core.createPledge(category, 1, client, params)
         return pledge.appraise(), pledge.maxLoan()
 
